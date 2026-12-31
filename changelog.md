@@ -1,8 +1,18 @@
 # 更新日志
 
-## [2.0.0] - 2026-12-31
+## [2.0.0] - 2026-12-31（Rust + GPUI Kit 单文件重写替换版）
 
-> 公开标签：`v2.0`（精确标签名，不带 `.0` 后缀）。应用版本 `2.0.0`（csproj `<Version>2.0.0</Version>`、清单 `app.manifest` `2.0.0.0`）。首个原生 WinUI 3 正式版，分发形态改为 Windows x64 自包含便携 ZIP（`ProxyEnv-2.0.0-win-x64.zip` + `.sha256`）。以下 1.x 记录保持原样作为历史存档。
+> 公开标签保持 **`v2.0`**，应用与文件版本保持 **`2.0.0`**。本版直接替换并替代此前 WinUI 3 的 v2.0 发行：应用整体以 **Rust + GPUI Kit** 重写为 **Windows x64 单文件裸可执行程序 `ProxyEnv.exe`**（内嵌图标资源与 `asInvoker` / `PerMonitorV2` manifest，不依赖 .NET / Windows App SDK / WebView2，不再分发 ZIP 或 `Assets\` 目录），仅附带标准 `ProxyEnv.exe.sha256` 校验文件。配置目录 `%LOCALAPPDATA%\ProxyEnv2`、`config.json` / `state.json` JSON 与 DPAPI 格式、命名互斥体/单实例哈希规则及 `Run\ProxyEnv2` 自启项与 v2.0 完全兼容（直接沿用现有配置）；全部保留 2.0 草稿/应用、快照恢复、冲突与并发保护、连接测试、托盘、单实例与自启语义，并加固了配置备份碰撞恢复与 `i64::MAX` 修订号溢出边界安全。原 WinUI 3 版本的 2.0.0 历史记录归档在下方小节中作为存档。以下 1.x 记录保持原样。
+
+### 替换版实现与验证摘要（Rust + GPUI Kit）
+
+- 新增 Cargo workspace：`crates/proxyenv-core`（配置、DPAPI/注册表/文件安全/自启、引擎、连接测试）与 `crates/proxyenv-app`（控制器、GPUI Kit 界面、Win32 窗口子类/托盘/单实例原生层），打包脚本 `scripts/package-rust.ps1`（产 `dist\ProxyEnv.exe` + `dist\ProxyEnv.exe.sha256`）。
+- 保留 `src/`（旧 WinUI C# 源码）作为只读参考与跨语言对拍基准；`tests/gpui/` 为 GPUI AccessKit 适配后的桌面 UIA 验收脚本（`pwsh` 7+，业务断言逐条映射见 `tests/gpui/ASSERTION_MAP.md`）。
+- 本地验收通过：`proxyenv-core` 全套测试（含 C#↔Rust 跨语言 DPAPI/注册表/JSON/命名互斥体互操作与回环连接测试）与 `proxyenv-app` 全套无头测试全部通过；3 个桌面 UIA 脚本共 145/145 业务断言通过；单文件干净目录运行与 C# 原版 v2.0 配置读取/停用恢复快照实测通过。
+
+### 原 WinUI 3 版 2.0.0 记录（已被上方 Rust 重写版替换，仅作历史存档）
+
+> 原标签 `v2.0` 首发版为 WinUI 3（C# / .NET 10 / Windows App SDK 2.7.2），原分发形态为自包含便携 ZIP。
 
 ### 新增
 

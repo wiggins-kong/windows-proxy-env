@@ -1,0 +1,51 @@
+[package]
+name = "proxyenv-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[lib]
+name = "proxyenv_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ProxyEnv"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+gpui-kit = "1.2.0"
+proxyenv-core = { path = "../proxyenv-core" }
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+gpui-kit = { version = "1.2.0", features = ["test-support"] }
+tempfile = "3"
+
+[build-dependencies]
+embed-resource = "2"

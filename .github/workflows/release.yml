@@ -3,11 +3,11 @@ name: Release
 # Single release-channel policy:
 # - Legacy 1.x Tauri releases keep their original Actions channel: pushing a v1.x tag (or manually
 #   dispatching with an existing v1.x tag) builds src-tauri and uploads ProxyEnv.exe here.
-# - WinUI 2.x (app version 2.0.0, public tag v2.0) is NEVER built or released by Actions:
+# - 2.x (app version 2.0.0, public tag v2.0 — Rust + GPUI Kit single-file ProxyEnv.exe replacing the
+#   earlier WinUI build) is NEVER built or released by Actions:
 #   pushing v2.0 matches no tag filter and starts no workflow. v2.0 is packaged locally via
-#   scripts/package-winui.ps1, manually accepted on a local machine, and published once by the
-#   maintainer after acceptance (git push --atomic of main + tag v2.0, then `gh release create v2.0
-#   ... --verify-tag`). This prevents old Tauri builds/assets on v2.0 and duplicate Releases.
+#   scripts/package-rust.ps1, manually accepted on a local machine, and published/updated by the
+#   maintainer after acceptance. This prevents old Tauri builds/assets on v2.0 and duplicate Releases.
 
 on:
   push:
