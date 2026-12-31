@@ -2,6 +2,10 @@
 src-tauri/target/
 dist/
 
+# WinUI (.NET) 构建产物
+src/ProxyEnv.App/bin/
+src/ProxyEnv.App/obj/
+
 # Node
 node_modules/
 package-lock.json

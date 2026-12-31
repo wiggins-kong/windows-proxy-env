@@ -1,5 +1,40 @@
 # 更新日志
 
+## [2.0.0] - 2026-12-31
+
+> 公开标签：`v2.0`（精确标签名，不带 `.0` 后缀）。应用版本 `2.0.0`（csproj `<Version>2.0.0</Version>`、清单 `app.manifest` `2.0.0.0`）。首个原生 WinUI 3 正式版，分发形态改为 Windows x64 自包含便携 ZIP（`ProxyEnv-2.0.0-win-x64.zip` + `.sha256`）。以下 1.x 记录保持原样作为历史存档。
+
+### 新增
+
+- 技术栈重写为原生 WinUI 3（C# / .NET 10 `net10.0-windows10.0.26100.0` / Windows App SDK 2.7.2，`WindowsPackageType=None` 未打包、`SelfContained=true`、`WindowsAppSDKSelfContained=true`），清单 `asInvoker` 免管理员；分发 `ProxyEnv-2.0.0-win-x64.zip`（顶层目录 `ProxyEnv\`，入口 `ProxyEnv.App.exe`）及 SHA256 校验文件，不再依赖 WebView2 运行时或单文件打包。
+- **主窗口草稿点击「应用」才写环境，正常与登录启动只读**：「点击应用才写环境」修饰**主窗口表单草稿**——总开关与全部表单字段只改草稿，点「应用」才保存配置并差异写入 `HKCU\Environment`（最多广播一次 `WM_SETTINGCHANGE`），「放弃更改」只恢复磁盘已保存配置、不写环境。显式写操作还包括托盘「启用/停用」（按已保存配置翻转启停走引擎 `Apply`）和手动「立即恢复」；正常双击启动与自启 `--startup` 启动均只读（不自动应用、不自动恢复、不写环境/`config.json`/`state.json`/Run）。右侧「Windows 当前变量（只读）」脱敏实时展示系统现值与类型。
+- **安全快照、恢复与失败保护**：首次接管前按原值与类型（含缺失、空串、`REG_SZ`/`REG_EXPAND_SZ` 原始未展开字符串）快照；主动停用只恢复仍由本应用控制的变量并保留外部改动；写前原子持久化 `pending`（区分 `planned` 与实际登记的 `attemptedItems`）、逐项写前复核防同步竞态、异常只回滚实写项、回滚未完成时由用户手动「立即恢复」（绝不启动自动恢复）；`config.json`/`state.json` 损坏不自动覆盖，确认后先改名备份为 `.corrupt-时间.bak` 再写且失败回滚。
+- **外部冲突与并发保护**：接管变量被外部改动时默认拒绝静默覆盖（0 写入），弹窗提供「保留外部值 / 覆盖外部修改 / 取消」，冲突确认绑定内存 `ConflictToken`（集合或数值变化即拒绝）；非字符串类型在启用/更新时整批拒绝，主动停用将其视为外部变更保留并解除接管；命名内核 `Mutex` + `state.json` `revision` 乐观并发控制（`expectedRevision` 只随显式动作更新）。
+- **凭据保护与脱敏**：用户名/密码经 UTF-8 RFC 3986 百分号编码；`config.json` 凭据与 `state.json` 快照/已写值均以当前用户 DPAPI（`CRYPTPROTECT_UI_FORBIDDEN`）加密为 Base64 落盘，无 UI 密码弹窗、不写日志文件；预览、现值、原始恢复说明、错误文本与 `ToString()` 全部脱敏。
+- **真实「测试连接」（替换 Phase 1.5 模拟计时器）**：仅显式点击时读取当前草稿测试已启用通道，不读已保存配置或系统现值、不写环境/配置、不广播、不回退直连；生产固定目标 `https://www.gstatic.com/generate_204`（预期 HTTP 204）、8 秒超时、可取消（按钮再次点击、编辑草稿、放弃更改、应用、新测试、关窗均取消并代次防回写）；HTTP(S) 用 `SocketsHttpHandler`+`WebProxy`，SOCKS 用内置最小 SOCKS5 CONNECT 客户端（`socks5` 本地解析、`socks5h` 代理解析，严格校验认证方法字节与 RFC 1929 版本字节）；禁止重定向跟随、不走 `NO_PROXY`、不跳过平台 TLS 证书校验；SOCKS 隧道内 HTTP 响应做状态行/结束空行语法校验；区分连接/认证/超时/TLS/协议/目标六类失败。
+- **双通道图标**：换用统一的双通道折线图标（两条折线分别代表 HTTP(S) 与 SOCKS，180° 排布、透明底无圆角底板与中心圆点，≤24px 加宽间隙保持小尺寸分离），覆盖 **EXE 内嵌图标**（`Assets\ProxyEnv.ico`，经 `ApplicationIcon` 嵌入）与**标题栏图标**（`Assets\ProxyEnv.png`），以及**彩色/灰色托盘图标**（`Assets\ProxyEnv.TrayOn.ico` 启用青蓝彩色、`Assets\ProxyEnv.TrayOff.ico` 停用两档灰）。
+- **系统托盘（生产默认开启）**：彩色（启用）/ 灰度（停用）双通道托盘图标按已保存配置 `Enabled` 切换，tooltip 显示状态（未保存配置时显示停用态），Explorer 重启自动恢复；左键恢复并聚焦主窗口；右键菜单固定「打开设置」「启用代理 / 停用代理」「退出」三项；窗口 X 关闭在托盘可用时隐藏到托盘并保留草稿、取消测试、关闭弹窗，托盘不可用时正常关闭退出；菜单「退出」释放托盘并退出进程，不改环境也不改自启注册表。
+- **托盘启停安全边界**：托盘「启用代理 / 停用代理」用最新已保存配置翻转 `Enabled` 走同一引擎 `Apply`；草稿 dirty、忙碌、对话框打开、状态损坏/待恢复或隔离参数错误时 `canToggle=false` 置灰并拒绝写入；从未保存配置时不写环境，打开主窗口引导先应用；冲突/并发走主窗口现有确认对话框。
+- **开机自启（默认关闭，显式开关控制）**：设置对话框外观下方新增「开机自启」`ToggleSwitch`（`AutomationId=AutoStart`）；生产写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下 `REG_SZ` 值 `ProxyEnv2`（新值名，不碰旧版 `ProxyEnv`），命令固定为 `"<Environment.ProcessPath>" --startup`；开关状态只读 `ReadEnabled()`，仅用户显式切换才 `SetEnabled(true/false)`；开启校验整行总长不超过 Windows 260 字符上限，超限不写入、显示脱敏中文错误并回滚开关（关闭不受长度限制且只删 `ProxyEnv2` 值、保留 Run 子键与其他值）。
+- **`--startup` 静默驻留托盘与启动只读**：带 `--startup`（兼容别名 `--silent`）启动时若托盘可用则隐藏主窗口驻留托盘（不显示窗口），托盘注册失败或隐藏中丢失托盘时自动回退显示主窗口；`--startup` 启动同样不 Apply、不写环境/`config.json`/`state.json`/Run，不自动应用或修改代理；自启无单独「静默启动」复选框。
+- **托盘模式单实例保护**：生产（及托盘隔离验证模式）用当前会话命名 `AutoReset` 事件做单实例守卫：已有实例时再次手动启动通知主实例恢复显示并退出新进程；已有实例时重复 `--startup` 直接静默退出；内核事件创建失败不阻塞开窗口。
+- **隔离验证开关扩展**：严格成对隔离（`PROXYENV2_DATA_DIR` + `PROXYENV2_ENV_KEY`）下自启自动隔离到 `Software\ProxyEnv2.IsolatedTests\<实例id>\Run`（同值名 `ProxyEnv2`），绝不写真实 Run；无效隔离参数 fail-closed 锁定所有写入并禁用自启开关；隔离模式默认不启用托盘（保留旧隔离多窗口/关窗即退语义），显式设 `PROXYENV2_VERIFY_TRAY=1` 才启用托盘及对应单实例、关窗到托盘、`--startup` 隐藏行为。
+- 新增隔离测试与验收资产：`tests/ProxyEnv.Startup.Check.cs`（自启注册层隔离测试，前后快照校验真实 Run 不变）、`tests/TrayIcon.Check.cs`（托盘 Win32 底层测试）、`tests/Verify-UiTray.ps1`（`pwsh` 交互桌面下的托盘/自启/`--startup`/退出隔离端到端验证，真实 `HKCU\Environment` 与真实 Run 前后哈希比对不变），以及托盘/应用图标资产 `src/ProxyEnv.App/Assets/`（`ProxyEnv.ico`、`ProxyEnv.png`、`ProxyEnv.TrayOn.ico`、`ProxyEnv.TrayOff.ico`）和生成脚本 `scripts/make_winui_icons.py`。
+- 新增发布打包脚本 `scripts/package-winui.ps1`：从 csproj 读取 `<Version>`，在每次新建的 GUID `staging-*` 目录中用 `--artifacts-path` + `dotnet build -c Release` 独立构建（不占 `src/ProxyEnv.App/bin|obj` 或 `dist/winui2`），硬校验关键运行文件与 4 个 `Assets\` 图标资源齐全，排除 `.pdb` 后以 Ordinal 排序、固定时间戳生成顶层 `ProxyEnv\` 的可重现 ZIP 与 `.sha256`（ASCII、无 BOM、LF），已存在目标文件拒绝覆盖，成功或失败都清理自己的 staging 目录。
+
+### 变更
+
+- **数据目录迁移路径改为独立目录，且明确不迁移旧版**：默认数据目录改为 `%LOCALAPPDATA%\ProxyEnv2\`（`config.json` + `state.json`），**不读取、不迁移、不覆盖**旧版 `%APPDATA%\ProxyEnv\config.json` 与旧配置；首次启动使用 `ProxyConfig.Initial` 默认草稿（默认草稿总开关为开但**不自动写入系统**），不从 `HKCU\Environment` 现值回填表单。
+- 外观仅保留跟随系统 / 浅色 / 深色（草稿项随应用保存）；窗口默认约 960×660 DIP，最小高度 640 DIP（最小宽度 380 DIP），宽度 < 760 DIP 自动切换为单栏响应式布局（不再强制所有宽度两栏并排）。
+- 1.x 的「配置已更改」横幅升级为完整草稿/应用/放弃模型与动作化状态提示；主按钮统一为「应用更改」（按状态执行启用/更新/停用/保存停用配置）与「放弃更改」。
+
+### 发布与 CI
+
+- 平台设定与实测范围：csproj `TargetPlatformMinVersion = 10.0.19041.0`（Windows 10 build 19041）仅为声明的最低目标设定；本次 2.0.0 发布验收只在 **Windows 11 x64** 上完成，Windows 10（含 build 19041）未做现场实测。
+- **确定单一发布渠道为「本地验收放行后手工发布」**：本地用 `scripts/package-winui.ps1` 打包并完成本地人工/隔离验收后，由维护者按序执行 `git tag -a v2.0` → `git push --atomic origin HEAD:refs/heads/main refs/tags/v2.0` → `gh release create v2.0 <ZIP> <SHA256文件> --repo wiggins-kong/windows-proxy-env --verify-tag --latest --title "Windows Proxy Env v2.0" --notes-file release-notes/v2.0.md`（不带 `--clobber`，发布前确认 `v2.0` Release 尚不存在）。
+- `.github/workflows/release.yml` 标签推送触发器收窄为 **`v1.*`**，`workflow_dispatch` 增加必填 `tag` 输入并通过 job 条件与正则 `^v1\.[0-9]+\.[0-9]+$` 限定为历史 1.x 标签：推送 `v2.0` 不再启动旧 Tauri 构建或 Release 创建，杜绝 `v2.0` 错挂 Tauri 产物或双渠道重复 Release；历史 1.x 标签的 Tauri 构建与 `softprops/action-gh-release@v2` 发布方式保持不变。
+- 新增独立 Release 说明文件 `release-notes/v2.0.md`（v2.0 Release 正文不再使用包含全部历史版本的整份 `changelog.md`）。
+
 ## [1.1.0] - 2026-09-12
 
 ### 新增
