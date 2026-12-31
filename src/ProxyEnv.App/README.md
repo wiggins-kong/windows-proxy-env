@@ -240,32 +240,45 @@ dotnet run --file .\tests\ProxyEnv.Startup.Check.cs
 # 7) 托盘底层 Win32 组件测试（TrayIcon.cs：图标注册/状态切换/tooltip/原生菜单项/子类化回调/释放清理）
 dotnet run --file .\tests\TrayIcon.Check.cs
 
-# 8) 托盘 + 自启 + --startup + 关窗到托盘 + 单实例 真实桌面隔离端到端验证（必须用 pwsh 7+，不支持 Windows PowerShell 5.1；需交互式桌面会话）
-#    可选参数：-ExePath <exe路径>（默认 <repo>\dist\winui2\ProxyEnv.App.exe）
-#              -OutputDir <证据目录>（默认 <repo>\dist\winui2-proof）
-#              -AutoStartToggleId <自启开关AutomationId>（默认 AutoStart）
-#              -StartupTimeoutSec <秒>（默认 45）
+# 8) 托盘 + 自启 + --startup + 关窗到托盘 + 单实例 真实桌面隔离端到端验证
+#    前提：pwsh（PowerShell 7+，不支持 Windows PowerShell 5.1）、交互式桌面串行时段，且当前无其它 ProxyEnv / ProxyEnv.App 进程在跑。
+#    完整非交互命令形式：
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Verify-UiTray.ps1 -ExePath "<候选或构建的 ProxyEnv.App.exe>" -OutputDir "<证据目录>"
+#    参数默认值（不传参数时等价于不带 -ExePath/-OutputDir 运行）：
+#      -ExePath          默认 dist\winui2\ProxyEnv.App.exe（相对仓库根目录解析）
+#      -OutputDir        默认 dist\winui2-proof（相对仓库根目录解析）
+#      -AutoStartToggleId 默认 "AutoStart"
+#      -StartupTimeoutSec 默认 45
 #    脚本仅对自己的子进程设置成对隔离 PROXYENV2_DATA_DIR / PROXYENV2_ENV_KEY 与 PROXYENV2_VERIFY_TRAY=1；
 #    真实 HKCU\Environment、真实 Run 键及真实 Run\ProxyEnv2 在运行前后做哈希比对确保未变。
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Verify-UiTray.ps1
 ```
 
-`Verify-UiTray.ps1` 覆盖要点（以脚本实际断言为准，全部在成对隔离 + `PROXYENV2_VERIFY_TRAY=1` 下执行）：
+`Verify-UiTray.ps1` 触发方式与清理边界（脚本实测契约）：
 
-1. **正常启动只读与托盘注册**：主窗口可见、真实桌面托盘图标存在且 tooltip 可被发现；隔离环境变量保持预置哨兵值、未生成 `config.json`/`state.json`、隔离 Run 键不被启动流程创建；多次隐藏/恢复保持同一 `HWND`。
-2. **开机自启开关隔离增删**：通过设置界面自启开关切换，仅在派生的隔离 Run 子键增删 `ProxyEnv2`（`REG_SZ`，精确 `"<exe>" --startup` 且总长 `<= 260`）；只删 `ProxyEnv2` 值、保留同键预置的其他值与 Run 子键本身；全程真实 Run 键不变。
-3. **关窗到托盘与恢复**：关闭主窗口只隐藏（`IsWindowVisible=false`、进程常驻、托盘图标仍在、环境不变、草稿保留），通过真实托盘原生菜单（UIA Invoke）或左键恢复同一 `HWND`。
-4. **托盘启停复用保存配置、未保存草稿/失败零写入**：菜单标签随已保存状态切换；启用应用已保存配置、停用恢复原快照且 `config.json` 保留通道配置；未保存草稿修改绝不写入环境/配置（置灰或界面引导保护）；注入非字符串 `REG_DWORD` 导致启用失败时环境值/类型、`config.json`/`state.json` 字节哈希及目录文件列表零变化；未保存配置时不静默写环境。
-5. **`--startup` 隐藏且不应用**：已保存配置 `Enabled=true` 时带 `--startup` 启动，进程常驻托盘而主窗口持续隐藏；隔离环境保持预置不同哨兵值、`config.json`/`state.json` 哈希不变；经托盘打开恢复同一窗口后仍不自动写环境。
-6. **显式退出释放与旧隔离兼容**：托盘「退出」后进程在超时内退出、窗口销毁、托盘图标移除（环境变量与自启不因退出被改动）；未设 `PROXYENV2_VERIFY_TRAY` 的旧隔离模式同一隔离键/目录可同时开两个窗口、无托盘图标、`CloseMainWindow` 正常退出进程。
+- **零物理鼠标坐标**：全程不移动/点击真实鼠标。通过 `PostMessage` 向主窗口 HWND 发送 `TrayIcon` 回调消息（`RegisterWindowMessage("ProxyEnv.TrayIcon.Callback")`，右键菜单用 `WM_CONTEXTMENU`（`0x007B`，锚定图标矩形）或 `WM_RBUTTONUP`（`0x0205`），左键用 `WM_LBUTTONUP`（`0x0202`）），触发程序真实弹出的 `#32768` 原生菜单。
+- **菜单与命令校验**：用 Win32 `MN_GETHMENU` 取得菜单句柄，配合 `GetMenuItemID` / `GetMenuStringW` / `GetMenuState(MF_GRAYED)` 校验真实菜单项（`1001` 打开设置、`1002` 启用代理|停用代理、`1003` 退出）及置灰态；对选中命令先用定向 `PostMessage` `ESC` 关闭菜单，再 `PostMessage` `WM_COMMAND`（`1001`/`1002`/`1003`）到主窗口 HWND（走 `TrayIcon` 子类同一 `ExecuteCommand` 与 `canToggle` 门禁）。
+- **托盘身份判定**：托盘图标存在/释放用 `Shell_NotifyIconGetRect(hWnd, uID=1, guidItem=Guid.Empty)`（按 HWND + uID 身份精确判定）；UIA `NotifyItemIcon` 仅辅助证明桌面图标存在（不精确匹配 tooltip 文本）。
+- **前置互斥与清理边界**：
+  - 开跑前先检查进程列表：若已有 `ProxyEnv` 或 `ProxyEnv.App` 进程在跑则拒绝启动（**绝不杀已有进程**）。
+  - 只结束本脚本启动且 **PID + StartTime 精确匹配**的进程；只删除注册表 `Software\ProxyEnv2.IsolatedTests\TrayUi.<guid>` 与 `TrayLegacy.<guid>` 两棵专属 GUID 子树，以及 `%TEMP%\ProxyEnv2.IsolatedTests\` 下其对应的 `TrayData-<guid>` / `TrayLegacyData-<guid>` 叶目录。
+  - **绝不删除**共享父键 `Software\ProxyEnv2.IsolatedTests` 或共享临时根目录（即使为空也不删），也绝不要求桌面不存在其它 ProxyEnv 图标。
+
+`Verify-UiTray.ps1` 覆盖要点（`tray-summary.json` 的 `checks` 共 **84 项**；实测对主会话候选包 `dist/v2-candidate-02/extracted/ProxyEnv/ProxyEnv.App.exe` 连续运行 2 次均 PASS、每次 84/84 `true` 且退出码 0，第二次使用自定义 `-OutputDir` 亦通过）：
+
+1. **正常启动只读与托盘注册**：主窗口可见、真实桌面托盘图标注册到本 HWND 且桌面 UIA 可见；隔离环境变量保持预置哨兵值、未生成 `config.json`/`state.json`、隔离 Run 键不被启动流程创建；多次隐藏/恢复保持同一 `HWND`。
+2. **开机自启开关隔离增删与异常自启值**：通过设置界面自启开关切换，仅在派生的隔离 Run 子键增删 `ProxyEnv2`（`REG_SZ`，精确 `"<exe>" --startup` 且总长 `<= 260`）；只删 `ProxyEnv2` 值、保留同键其它值与 Run 子键；超长过期自启值只读不改写且仍可正常关闭清理；全程真实 Run 键不变。
+3. **关窗到托盘与恢复**：关闭主窗口只隐藏（`IsWindowVisible=false`、进程常驻、托盘图标仍在、环境不变、草稿保留），通过托盘原生菜单「打开设置」或左键回调恢复同一 `HWND`。
+4. **托盘启停、单实例与零写保护**：菜单标签随已保存状态切换，启用应用已保存配置、停用恢复原快照且保留通道配置；未保存草稿 dirty、设置对话框打开时置灰忽略（零写）；无已保存配置时只恢复窗口提示不写环境；单实例二次无参启动唤起已有窗口并退出新进程、二次 `--startup` 退出新进程且不改变首实例显隐；外部删除或外部损坏 `config.json` 时托盘切换零写并保留原文件字节；隐藏状态启停失败时恢复同一窗口并显示未生效原因；`REG_DWORD` 非字符串导致启用失败时零环境/类型改动、零配置/快照字节改动、零日志写入；未保存配置不静默写环境。
+5. **`--startup` 隐藏且不应用**：已保存配置 `Enabled=true` 时带 `--startup` 启动，进程常驻托盘而主窗口持续隐藏；隔离环境保持预置哨兵值、`config.json`/`state.json` 哈希不变；经托盘打开恢复同一窗口后仍只读。
+6. **显式退出释放与旧隔离兼容**：托盘「退出」（含隐藏态退出）在超时内以退出码 0 退出、销毁窗口、释放托盘图标，不改环境、自启或配置；未设 `PROXYENV2_VERIFY_TRAY` 的旧隔离模式同一隔离键/目录可同时开两个可见窗口、无托盘图标、`--startup` 也不隐藏窗口、`CloseMainWindow` 正常退出进程。结尾还校验测试自建隔离注册表子树与数据目录已清理、所有被测进程退出且无托盘图标残留，以及真实 `HKCU\Environment`（含键 WriteTime）、真实 Run（含 WriteTime 与 `ProxyEnv2`）完全未变。
 
 各脚本将证据写入 gitignored 的 `dist/winui2-proof/`（`Verify-UiTray.ps1` 可用 `-OutputDir` 指定别处）：
 
 - Phase 2 环境/配置 UI 证据：`01-startup-readonly.png`、`02-applied-auth-and-current.png`、`03-restart-restored.png`、`04-external-change-masked-warning.png`、`summary.json`。
 - 连接测试 UI 证据：`conn-01-draft-closed-port-fails.png`（草稿改为关闭端口未应用，保存配置与环境仍是可用端口，测试失败）、`conn-02-both-pass-with-auth.png`（HTTP/SOCKS 双通道带认证分别通过）、`conn-03-http-pass-socks-fail.png`（HTTP 通过而 SOCKS 失败的分通道独立结果）、`conn-test-summary.json`（另在脚本中验证回环夹具下非回环草稿代理被拦截而回环通道继续，以及 660/640 与既有窗口回归）。
-- 托盘/自启隔离验证证据：`tray-summary.json`（任一项检查非 true 或抛错均以非零码退出）及 PrintWindow 截图（如 `tray-01-startup-readonly.png`、`tray-02-native-menu.png`、`tray-03-failure-no-write.png`）。
+- 托盘/自启隔离验证证据：`tray-summary.json`（`checks` 字典 84 项须全部 `true`，任一项非 true 或主流程异常均以非零码退出；`observations` 只记录脱敏/测试内数据）与 3 张 PrintWindow 截图：`tray-01-startup-readonly.png`、`tray-02-native-menu.png`、`tray-03-failure-restored-no-write.png`。
 
-所有 UI 验证脚本只用 `PrintWindow`（或对自有窗口按 PID 校验后）截屏，不移动/关闭任何已有窗口，若有任何检查失败以非零码退出。夹具仅绑定 `127.0.0.1` 动态端口，只代理转发到夹具自身的目标监听端口；CA 与服务器证书只在内存/临时用户 CNG 句柄使用并随 `Dispose` 释放，验收结束清理临时文件。并行开发阶段各批次的真实窗口端到端验证（#3、#5、#8 等）由主会话统一排队调度执行。
+所有 UI 验证脚本只用 `PrintWindow`（或对自有窗口按 PID 校验后）截屏，不移动任何已有窗口，若有任何检查失败均以非零码退出。连接测试夹具仅绑定 `127.0.0.1` 动态端口，只代理转发到夹具自身的目标监听端口；CA 与服务器证书只在内存/临时用户 CNG 句柄使用并随 `Dispose` 释放，验收结束清理临时文件。真实窗口端到端验证（#3、#5、#8 等）需在交互式桌面串行时段由主会话统一排队调度执行（其中 #8 开跑前要求无其它 ProxyEnv 进程）。
 
 ### 手动安全试用（隔离键 + 临时目录）
 
